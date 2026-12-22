@@ -35,18 +35,7 @@ class NotifyHandoffTargets
         // 站内通知带 tenant_id（NOT NULL + BelongsToTenant 自动填），而本监听器可能
         // 从队列里触发、也可能在无认证上下文的回调里触发 —— 必须以事件里的会话租户为准，
         // 不能依赖环境上下文（缺失时插入会直接违反 NOT NULL）。
-        $previousTenantId = TenantContext::getId();
-        TenantContext::setTenantId((string) $event->conversation->tenant_id);
-
-        try {
-            $this->deliver($userIds, $event);
-        } finally {
-            if ($previousTenantId === null) {
-                TenantContext::clear();
-            } else {
-                TenantContext::setTenantId($previousTenantId);
-            }
-        }
+        TenantContext::runInTenant($event->conversation->tenant_id, fn () => $this->deliver($userIds, $event));
     }
 
     /**
@@ -65,7 +54,7 @@ class NotifyHandoffTargets
         if ($suggestions !== []) {
             $body .= "\n\n建议话术：";
             foreach ($suggestions as $i => $suggestion) {
-                $body .= "\n" . ($i + 1) . '. ' . $suggestion;
+                $body .= "\n".($i + 1).'. '.$suggestion;
             }
         }
 

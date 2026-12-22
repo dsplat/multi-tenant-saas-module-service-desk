@@ -70,15 +70,12 @@ class HandleChannelEvent
 
         // 事件来自渠道回调，**无认证上下文**；处理期以事件里的租户为准，用毕还原
         // （与 HandleInboundSupportMessage 同一约定：不改变调用方的上下文状态）。
-        $previousTenantId = TenantContext::getId();
-        TenantContext::setTenantId((string) $event->tenantId);
-
         try {
-            match ($event->eventType) {
+            TenantContext::runInTenant($event->tenantId, fn () => match ($event->eventType) {
                 'enter_session' => $this->handleEnterSession($event),
                 'session_status_change' => $this->handleSessionStatusChange($event),
                 default => null,
-            };
+            });
         } catch (\Throwable $e) {
             // 接线失败不得影响 webhook ACK（事件已消费，渠道不应重试）
             Log::error('[ServiceDesk] 渠道事件处理失败', [
@@ -87,12 +84,6 @@ class HandleChannelEvent
                 'event_type' => $event->eventType,
                 'error' => $e->getMessage(),
             ]);
-        } finally {
-            if ($previousTenantId === null) {
-                TenantContext::clear();
-            } else {
-                TenantContext::setTenantId($previousTenantId);
-            }
         }
     }
 

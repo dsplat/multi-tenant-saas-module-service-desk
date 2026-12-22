@@ -64,19 +64,16 @@ class SendSupportReplyJob implements CarriesTaskAuthEnvelope, ShouldQueue
             return;
         }
 
-        $message = Message::withoutGlobalScope(TenantScope::class)
-            ->where('message_id', $this->messageId)
-            ->first();
-
-        if ($message === null) {
-            return;
-        }
-
-        $previousTenantId = TenantContext::getId();
-        TenantContext::setTenantId((string) $conversation->tenant_id);
-
         try {
-            $this->runWithinChannelScope($conversation, $message, $reply);
+            TenantContext::runInTenant($conversation->tenant_id, function () use ($conversation, $reply): void {
+                $message = Message::query()
+                    ->where('tenant_id', $conversation->tenant_id)
+                    ->where('conversation_id', $this->conversationId)
+                    ->find($this->messageId);
+                if ($message !== null) {
+                    $this->runWithinChannelScope($conversation, $message, $reply);
+                }
+            });
         } catch (\Throwable $e) {
             // 应答失败不该把作业打进死循环重试（用户会收到重复回复）；
             // 记 error 供排障，链路本身有降级（转人工）
@@ -85,9 +82,6 @@ class SendSupportReplyJob implements CarriesTaskAuthEnvelope, ShouldQueue
                 'message_id' => $this->messageId,
                 'error' => $e->getMessage(),
             ]);
-        } finally {
-            // setTenantId(null) 即可恢复空态；不能用 clear()——它会连拒绝标记一起抹掉
-            TenantContext::setTenantId($previousTenantId);
         }
     }
 
